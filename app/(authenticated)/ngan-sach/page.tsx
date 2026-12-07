@@ -6,7 +6,7 @@ import { getDb } from '@/lib/firebase'
 import { ref, get } from 'firebase/database'
 import { NganSachThang } from '@/lib/ngan-sach-types'
 import { subscribeNganSach, saveNganSach, makeDefault } from '@/lib/ngan-sach-store'
-import { buildKmcpActual, findKey, sumChiThang, sumThuThang } from '@/lib/ngan-sach-mapping'
+import { buildKmcpActual, buildVayActual, findKey, sumChiThang, sumThuThang } from '@/lib/ngan-sach-mapping'
 import { TabTongHop } from './_tabs/TabTongHop'
 import { TabKeHoach } from './_tabs/TabKeHoach'
 import { TabGiaiPhap } from './_tabs/TabGiaiPhap'
@@ -231,7 +231,12 @@ export default function NganSachPage() {
       setThuThang(sumThuThang(rows, month, loaiKey))
 
       // KMCP-level actual from Nhóm_CP field
-      setKmcpActual(buildKmcpActual(rows, month))
+      // Gộp: KMCP thường + 5 dòng vay NH (đã bị loại khỏi buildKmcpActual để chống đếm trùng)
+      const vay = buildVayActual(rows, month)
+      const merged: Record<string, number> = { ...buildKmcpActual(rows, month), ...vay }
+      // Alias: dòng "Thu từ vay ngân hàng (đảo hạn)" trên Ngân sách đang dùng mã DT-VNH
+      if (vay['THU-VAY'] != null) merged['DT-VNH'] = vay['THU-VAY']
+      setKmcpActual(merged)
     }).catch(() => {})
       .finally(() => setTonQuyLoading(false))
   }, [month])
