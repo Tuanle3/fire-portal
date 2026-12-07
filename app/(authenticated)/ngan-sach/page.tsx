@@ -7,6 +7,7 @@ import { ref, get } from 'firebase/database'
 import { NganSachThang } from '@/lib/ngan-sach-types'
 import { subscribeNganSach, saveNganSach, makeDefault } from '@/lib/ngan-sach-store'
 import { buildKmcpActual, buildVayActual, findKey, sumChiThang, sumThuThang } from '@/lib/ngan-sach-mapping'
+import { parseMaNganSach } from '@/lib/ma-ngan-sach'
 import { TabTongHop } from './_tabs/TabTongHop'
 import { TabKeHoach } from './_tabs/TabKeHoach'
 import { TabGiaiPhap } from './_tabs/TabGiaiPhap'
@@ -20,6 +21,35 @@ const TABS: { id: TabId; label: string }[] = [
   { id: 'ke-hoach',  label: '✏️ Data kế hoạch' },
   { id: 'giai-phap', label: '💡 Giải pháp cân đối' },
 ]
+
+// "Đã thực hiện" của từng dòng vay theo ĐÚNG mã ngân sách (VD SAP_NH_ACB_Goc) —
+// buildKmcpActual loại các dòng này để chống trùng, nên cộng lại ở đây theo từng mã.
+// Thêm key biến thể chữ thường của đuôi Lai/Goc (VD ..._lai) để khớp item gõ sai hoa/thường.
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+function buildVayTheoMa(rows: any[], month: string): Record<string, number> {
+  const out: Record<string, number> = {}
+  const maNSKey = findKey(rows, 'mangansach')
+  const loaiKey = findKey(rows, 'loai')
+  for (const r of rows) {
+    const ngay = String(r['Ngày'] ?? r['Ngay'] ?? '')
+    if (!ngay.startsWith(month)) continue
+    if (loaiKey) {
+      const l = String(r[loaiKey] ?? '').trim()
+      if (l && l !== 'Thực tế') continue
+    }
+    const gc = String(r['Ghi_chu'] ?? '')
+    if (gc === 'Dư đầu kỳ' || gc === 'Dư cuối kỳ') continue
+    const ma = maNSKey ? String(r[maNSKey] ?? '').trim() : ''
+    if (!ma || !parseMaNganSach(ma)) continue
+    const ps = Math.abs(Number(r['Số_tiền_PS'] ?? r['So_tien_PS'] ?? 0))
+    out[ma] = (out[ma] ?? 0) + ps
+  }
+  for (const k of Object.keys(out)) {
+    const lower = k.replace(/_(Lai|Goc)$/, m => m.toLowerCase())
+    if (lower !== k && !(lower in out)) out[lower] = out[k]
+  }
+  return out
+}
 
 function curMonth() { return new Date().toISOString().slice(0, 7) }
 
@@ -231,15 +261,12 @@ export default function NganSachPage() {
       setThuThang(sumThuThang(rows, month, loaiKey))
 
       // KMCP-level actual from Nhóm_CP field
-      // Gộp: KMCP thường + 5 dòng vay NH (đã bị loại khỏi buildKmcpActual để chống đếm trùng)
-      const vay = buildVayActual(rows, month)
-      // TẠM — gỡ sau khi debug xong
-      console.log('[VAY]', month, 'tổng dòng:', rows.length, vay,
-        'mẫu:', rows.filter(r => JSON.stringify(r).includes('SAP_NH_ACB')).slice(0, 3))
-      const merged: Record<string, number> = { ...buildKmcpActual(rows, month), ...vay }
-      // Alias: dòng "Thu từ vay ngân hàng (đảo hạn)" trên Ngân sách đang dùng mã DT-VNH
-      if (vay['THU-VAY'] != null) merged['DT-VNH'] = vay['THU-VAY']
-      setKmcpActual(merged)
+      // Gộp: KMCP thường + từng mã vay NH (mỗi dòng con trên báo cáo khớp đúng theo mã ngân sách)
+      setKmcpActual({
+        ...buildKmcpActual(rows, month),
+        ...buildVayActual(rows, month),
+        ...buildVayTheoMa(rows, month),
+      })
     }).catch(() => {})
       .finally(() => setTonQuyLoading(false))
   }, [month])
