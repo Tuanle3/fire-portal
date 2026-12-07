@@ -233,6 +233,9 @@ export default function NganSachPage() {
       // KMCP-level actual from Nhóm_CP field
       // Gộp: KMCP thường + 5 dòng vay NH (đã bị loại khỏi buildKmcpActual để chống đếm trùng)
       const vay = buildVayActual(rows, month)
+      // TẠM — gỡ sau khi debug xong
+      console.log('[VAY]', month, 'tổng dòng:', rows.length, vay,
+        'mẫu:', rows.filter(r => JSON.stringify(r).includes('SAP_NH_ACB')).slice(0, 3))
       const merged: Record<string, number> = { ...buildKmcpActual(rows, month), ...vay }
       // Alias: dòng "Thu từ vay ngân hàng (đảo hạn)" trên Ngân sách đang dùng mã DT-VNH
       if (vay['THU-VAY'] != null) merged['DT-VNH'] = vay['THU-VAY']
