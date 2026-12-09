@@ -145,10 +145,20 @@ export function exportHopDongDaiHanExcel(hopDong: HopDongTinDung, kyList: KyTraN
  * Xuất Excel toàn bộ danh sách hợp đồng dài hạn:
  * sheet "Tổng hợp" (1 dòng/HĐ) + 1 sheet lịch trả nợ riêng cho từng HĐ.
  */
+export interface PayStatsLite {
+  soKyGocDaTra: number
+  soKyLaiDaTra: number
+  goc: number
+  lai: number
+  conLai: number
+}
+
 export function exportDanhSachHopDongDaiHanExcel(
   hopDongs: HopDongTinDung[],
   kyMap: Record<string, KyTraNo[]>,
   fileLabel = 'Tin-dung-dai-han',
+  /** Số "đã trả" tính sẵn trên web (psOf). Không truyền → tự tính từ kyMap như cũ. */
+  statsMap?: Record<string, PayStatsLite>,
 ) {
   const wb = XLSX.utils.book_new()
   const used = new Set<string>()
@@ -159,15 +169,22 @@ export function exportDanhSachHopDongDaiHanExcel(
     'Số kỳ gốc đã trả', 'Số kỳ lãi đã trả', 'Gốc đã trả', 'Lãi đã trả', 'Dư nợ gốc còn lại',
   ]
   const tongHopRows = hopDongs.map(h => {
-    const rows = kyMap[h.id] ?? []
-    const daTra = rows.filter(k => k.trangThai === 'da-tra')
-    const goc = daTra.reduce((s, k) => s + (k.gocThucTra ?? k.gocTra), 0)
-    const lai = daTra.reduce((s, k) => s + (k.laiThucTra ?? k.laiTra), 0)
-    const soKyGocDaTra = daTra.filter(k => (k.gocThucTra ?? k.gocTra) > 0).length
+    let s: PayStatsLite | undefined = statsMap?.[h.id]
+    if (!s) {
+      const daTra = (kyMap[h.id] ?? []).filter(k => k.trangThai === 'da-tra')
+      const goc = daTra.reduce((t, k) => t + (k.gocThucTra ?? k.gocTra), 0)
+      const lai = daTra.reduce((t, k) => t + (k.laiThucTra ?? k.laiTra), 0)
+      s = {
+        soKyGocDaTra: daTra.filter(k => (k.gocThucTra ?? k.gocTra) > 0).length,
+        soKyLaiDaTra: daTra.length,
+        goc, lai,
+        conLai: Math.max(0, h.soTienGiaiNgan - goc),
+      }
+    }
     return [
       h.soHopDong, h.entity, h.nganHang, h.chiNhanh || '', h.hanMuc, h.soTienGiaiNgan,
       h.laiSuat, h.ngayKy, h.ngayDaoHan, TRANG_THAI_HD_LABEL[h.trangThai] ?? h.trangThai,
-      soKyGocDaTra, daTra.length, goc, lai, Math.max(0, h.soTienGiaiNgan - goc),
+      s.soKyGocDaTra, s.soKyLaiDaTra, s.goc, s.lai, s.conLai,
     ]
   })
   XLSX.utils.book_append_sheet(wb, sheetFromAoa([tongHopHeader, ...tongHopRows]), safeSheetName('Tổng hợp', used))

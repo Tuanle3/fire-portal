@@ -553,7 +553,10 @@ export function TabHanMuc({ mode = 'dai-han' }: { mode?: 'dai-han' | 'vay-ngoai'
             <button
               className="btn-ghost"
               disabled={hopDongs.length === 0}
-              onClick={() => exportDanhSachHopDongDaiHanExcel(hopDongs, kyMap)}
+              onClick={() => exportDanhSachHopDongDaiHanExcel(
+                hopDongs, kyMap, undefined,
+                Object.fromEntries(hopDongs.map(h => [h.id, psOf(h)])),
+              )}
             >
               <FileSpreadsheet size={13} style={{ marginRight: 4, verticalAlign: -2 }} />
               Xuất Excel
