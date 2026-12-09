@@ -159,6 +159,8 @@ export function exportDanhSachHopDongDaiHanExcel(
   fileLabel = 'Tin-dung-dai-han',
   /** Số "đã trả" tính sẵn trên web (psOf). Không truyền → tự tính từ kyMap như cũ. */
   statsMap?: Record<string, PayStatsLite>,
+  /** Vay ngoài: các lần trả thực tế theo từng HĐ (từ sổ trả từng lần). Có truyền → sheet chi tiết lấy từ đây, KHÔNG dùng kyMap. */
+  tungLanRows?: Record<string, Record<string, unknown>[]>,
 ) {
   const wb = XLSX.utils.book_new()
   const used = new Set<string>()
@@ -190,6 +192,21 @@ export function exportDanhSachHopDongDaiHanExcel(
   XLSX.utils.book_append_sheet(wb, sheetFromAoa([tongHopHeader, ...tongHopRows]), safeSheetName('Tổng hợp', used))
 
   hopDongs.forEach(h => {
+    if (tungLanRows) {
+      // Vay ngoài: chi tiết = các lần trả thực tế (khớp "Sổ trả nợ từng lần" trên web)
+      const recs = tungLanRows[h.id] ?? []
+      if (!recs.length) return
+      const keys: string[] = []
+      recs.forEach(r => Object.keys(r).forEach(k => {
+        if (k !== 'id' && k !== 'hopDongId' && !keys.includes(k)) keys.push(k)
+      }))
+      const body = recs.map(r => keys.map(k => {
+        const v = r[k]
+        return v == null ? '' : (typeof v === 'number' || typeof v === 'string') ? v : String(v)
+      }))
+      XLSX.utils.book_append_sheet(wb, sheetFromAoa([keys, ...body]), safeSheetName(h.soHopDong, used))
+      return
+    }
     const rows = kyMap[h.id] ?? []
     if (!rows.length) return
     XLSX.utils.book_append_sheet(

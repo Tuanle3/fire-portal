@@ -556,6 +556,11 @@ export function TabHanMuc({ mode = 'dai-han' }: { mode?: 'dai-han' | 'vay-ngoai'
               onClick={() => exportDanhSachHopDongDaiHanExcel(
                 hopDongs, kyMap, undefined,
                 Object.fromEntries(hopDongs.map(h => [h.id, psOf(h)])),
+                vayNgoai
+                  ? tungLanAll.reduce<Record<string, Record<string, unknown>[]>>((m, r) => {
+                      (m[r.hopDongId] ??= []).push(r as unknown as Record<string, unknown>); return m
+                    }, {})
+                  : undefined,
               )}
             >
               <FileSpreadsheet size={13} style={{ marginRight: 4, verticalAlign: -2 }} />
