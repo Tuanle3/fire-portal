@@ -3,7 +3,7 @@
 import { useState } from 'react'
 import type { CSSProperties } from 'react'
 import { Check, X, CalendarDays, Banknote, Pencil } from 'lucide-react'
-import { markKyDaTraThucTe, goiYLaiThucThu } from '@/lib/han-muc-store'
+import { markKyDaTraThucTe, goiYLaiThucThu, datLaiDaTraTheoKeHoach } from '@/lib/han-muc-store'
 import { HopDongTinDung, KyTraNo } from '@/lib/han-muc-types'
 
 const fmt = (n: number) => n.toLocaleString('vi-VN')
@@ -436,6 +436,22 @@ export default function LichTraNoTable({ hopDong, rows, fill }: Props) {
                 <button type="button" onClick={() => { setMoHet(v => !v); setExpandedQuy(new Set()) }}
                   style={{ marginLeft: 8, fontSize: 10, padding: '2px 7px', borderRadius: 5, border: '1px solid rgba(255,255,255,.4)', background: 'transparent', color: '#fff', cursor: 'pointer' }}>
                   {moHet ? 'Thu gọn' : 'Mở tất cả'}
+                </button>
+                <button type="button" disabled={saving}
+                  onClick={async () => {
+                    const homNay = new Date().toISOString().slice(0, 10)
+                    const den = window.prompt(
+                      'ĐẶT LẠI trạng thái đã trả của hợp đồng này.\n\n' +
+                      '• Mọi kỳ có ngày trả ≤ ngày dưới đây → đánh dấu ĐÃ TRẢ (ngày và số tiền thực trả = kế hoạch).\n' +
+                      '• Các kỳ sau ngày đó → bỏ đánh dấu.\n' +
+                      'Sau đó sửa lại từng kỳ nếu số thực trả khác kế hoạch.\n\n' +
+                      'Nhập ngày (yyyy-mm-dd):', homNay)
+                    if (!den || !/^\d{4}-\d{2}-\d{2}$/.test(den)) return
+                    setSaving(true)
+                    try { await datLaiDaTraTheoKeHoach(hopDong, rows, den) } finally { setSaving(false) }
+                  }}
+                  style={{ marginLeft: 6, fontSize: 10, padding: '2px 7px', borderRadius: 5, border: '1px solid rgba(255,255,255,.4)', background: 'transparent', color: '#fff', cursor: 'pointer' }}>
+                  Đặt lại đã trả
                 </button>
               </th>
               <th style={{ position: 'sticky', top: 0, zIndex: 20, padding: '10px 14px', textAlign: 'left',   fontSize: 11, fontWeight: 600, whiteSpace: 'nowrap', background: 'var(--nh-navy, #1C3557)' }}>Tháng / Ngày trả</th>

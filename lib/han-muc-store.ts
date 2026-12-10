@@ -242,6 +242,7 @@ export async function saveHopDong(
 
   // Nếu đang EDIT: lấy các kỳ đã trả để merge lại, không ghi đè dữ liệu thực tế
   const daTraMap: Record<number, Partial<KyTraNo>> = {}
+  const ngayTraCuMap: Record<number, string> = {}   // ngày trả kỳ cũ — để biết lịch có bị dời không
   const oldKyIds: string[] = []
   if (id) {
     const lichSnaps = await getDocs(query(kyCol(id), orderBy('soKy', 'asc')))
@@ -249,6 +250,7 @@ export async function saveHopDong(
       oldKyIds.push(d.id)
       const k = d.data() as KyTraNo
       if (k.trangThai === 'da-tra') {
+        ngayTraCuMap[k.soKy] = k.ngayTra
         daTraMap[k.soKy] = {
           trangThai:     k.trangThai,
           ngayThucTra:   k.ngayThucTra,
@@ -280,7 +282,12 @@ export async function saveHopDong(
   for (let i = 0; i < schedule.length; i += BATCH_SIZE) {
     const batch = writeBatch(db())
     schedule.slice(i, i + BATCH_SIZE).forEach(ky => {
-      const merged = { ...ky, ...(daTraMap[ky.soKy] ?? {}) }
+      // Chỉ giữ dữ liệu đã trả nếu kỳ này vẫn rơi cùng thời điểm với kỳ cũ (±7 ngày).
+      // Nếu lịch bị dời (đổi ngày ký/ngày trả đầu tiên…) thì cùng số kỳ nhưng khác tháng —
+      // giữ lại sẽ gắn nhầm ngày/số tiền thực trả sang tháng khác.
+      const ngayCu = ngayTraCuMap[ky.soKy]
+      const giu    = !!ngayCu && Math.abs(daysDiff(parseDate(ngayCu), parseDate(ky.ngayTra))) <= 7
+      const merged = giu ? { ...ky, ...(daTraMap[ky.soKy] ?? {}) } : ky
       batch.set(doc(kyCol(ref.id), ky.id), merged)
     })
     await batch.commit()
@@ -440,6 +447,43 @@ export async function markKyDaTraThucTe(
   }
 
   await batch.commit()
+}
+
+// ── Đặt lại trạng thái "đã trả" của cả hợp đồng theo KẾ HOẠCH ─────────────
+// Mọi kỳ có ngayTra <= denNgay → đã trả (ngày/số tiền thực = kế hoạch).
+// Các kỳ sau đó → bỏ đánh dấu (xoá số thực trả), trạng thái tính lại theo hôm nay.
+export async function datLaiDaTraTheoKeHoach(
+  hopDong: HopDongTinDung, allKy: KyTraNo[], denNgay: string,
+): Promise<{ daTra: number; boDanhDau: number }> {
+  await ensureTasksAuth()
+  const todayD = new Date(); todayD.setHours(0, 0, 0, 0)
+  const BATCH_SIZE = 200
+  let daTra = 0, boDanhDau = 0
+  for (let i = 0; i < allKy.length; i += BATCH_SIZE) {
+    const batch = writeBatch(db())
+    allKy.slice(i, i + BATCH_SIZE).forEach(ky => {
+      if (ky.trangThai === 'co-cau') return
+      const ref = doc(kyCol(hopDong.id), ky.id)
+      if (ky.ngayTra <= denNgay) {
+        batch.set(ref, {
+          trangThai: 'da-tra', ngayThucTra: ky.ngayTra,
+          gocThucTra: ky.gocTra, laiThucTra: ky.laiTra, soTienThucTra: ky.tongTra,
+          ngayThucTraGoc: deleteField(), ngayThucTraLai: deleteField(),
+        }, { merge: true })
+        daTra++
+      } else {
+        const dLeft = daysDiff(todayD, parseDate(ky.ngayTra))
+        batch.set(ref, {
+          trangThai: dLeft < 0 ? 'qua-han' : dLeft <= 7 ? 'gan-han' : 'chua-tra',
+          ngayThucTra: deleteField(), ngayThucTraGoc: deleteField(), ngayThucTraLai: deleteField(),
+          gocThucTra: deleteField(), laiThucTra: deleteField(), soTienThucTra: deleteField(),
+        }, { merge: true })
+        boDanhDau++
+      }
+    })
+    await batch.commit()
+  }
+  return { daTra, boDanhDau }
 }
 
 // ── Xóa hợp đồng + toàn bộ lịch trả nợ ─────────────────────
