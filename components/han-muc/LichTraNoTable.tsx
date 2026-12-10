@@ -121,6 +121,8 @@ export default function LichTraNoTable({ hopDong, rows, fill }: Props) {
   const [laiTuSua, setLaiTuSua]             = useState(false)
   // Quý đang mở rộng (null = tất cả thu gọn nếu muốn; hiện để expand theo click)
   const [expandedQuy, setExpandedQuy] = useState<Set<number>>(new Set())
+  // moHet=true: mặc định MỞ SẴN các tháng; expandedQuy lúc này là tập quý bị đảo trạng thái (click từng quý)
+  const [moHet, setMoHet] = useState(true)
 
   const startMark = (ky: KyTraNo) => {
     setMarkingId(ky.id)
@@ -431,7 +433,13 @@ export default function LichTraNoTable({ hopDong, rows, fill }: Props) {
           </colgroup>
           <thead>
             <tr style={{ background: 'var(--nh-navy, #1C3557)', color: '#fff' }}>
-              <th style={{ position: 'sticky', top: 0, zIndex: 20, padding: '10px 14px', textAlign: 'left',   fontSize: 11, fontWeight: 600, whiteSpace: 'nowrap', letterSpacing: '0.03em', background: 'var(--nh-navy, #1C3557)' }}>Kỳ gốc</th>
+              <th style={{ position: 'sticky', top: 0, zIndex: 20, padding: '10px 14px', textAlign: 'left',   fontSize: 11, fontWeight: 600, whiteSpace: 'nowrap', letterSpacing: '0.03em', background: 'var(--nh-navy, #1C3557)' }}>
+                Kỳ gốc
+                <button type="button" onClick={() => { setMoHet(v => !v); setExpandedQuy(new Set()) }}
+                  style={{ marginLeft: 8, fontSize: 10, padding: '2px 7px', borderRadius: 5, border: '1px solid rgba(255,255,255,.4)', background: 'transparent', color: '#fff', cursor: 'pointer' }}>
+                  {moHet ? 'Thu gọn' : 'Mở tất cả'}
+                </button>
+              </th>
               <th style={{ position: 'sticky', top: 0, zIndex: 20, padding: '10px 14px', textAlign: 'left',   fontSize: 11, fontWeight: 600, whiteSpace: 'nowrap', background: 'var(--nh-navy, #1C3557)' }}>Tháng / Ngày trả</th>
               <th style={{ position: 'sticky', top: 0, zIndex: 20, padding: '10px 14px', textAlign: 'right',  fontSize: 11, fontWeight: 600, whiteSpace: 'nowrap', background: 'var(--nh-navy, #1C3557)' }}>Dư nợ đầu kỳ</th>
               <th style={{ position: 'sticky', top: 0, zIndex: 20, padding: '10px 14px', textAlign: 'right',  fontSize: 11, fontWeight: 600, whiteSpace: 'nowrap', background: 'var(--nh-navy, #1C3557)' }}>
@@ -491,7 +499,7 @@ export default function LichTraNoTable({ hopDong, rows, fill }: Props) {
               </tr>
             )}
             {groups.map((grp) => {
-              const isExpanded = expandedQuy.has(grp.soQuy)
+              const isExpanded = moHet !== expandedQuy.has(grp.soQuy)
               // Trạng thái tổng quý: ưu tiên qua-han > gan-han > da-tra (nếu tất cả đã trả) > chua-tra
               const allDaTra = grp.thang.every(k => k.trangThai === 'da-tra')
               const anyQuaHan = grp.thang.some(k => k.trangThai === 'qua-han')
@@ -619,7 +627,7 @@ export default function LichTraNoTable({ hopDong, rows, fill }: Props) {
                           <span style={{ width: 3, height: 22, background: '#D4A64A', borderRadius: 2, display: 'inline-block', flexShrink: 0 }} />
                           <div>
                             <div style={{ fontSize: 11.5, fontWeight: 600, color: '#374151' }}>
-                              {ky.soKy === 0 ? 'Kỳ 0' : `Tháng ${mIdx + (grp.thang[0]?.soKy === 0 ? 0 : 1)}`}
+                              {ky.soKy === 0 ? 'Kỳ 0' : `Tháng ${ky.ngayTra.slice(5, 7)}/${ky.ngayTra.slice(0, 4)}`}
                             </div>
                             <div style={{ fontSize: 10, color: '#9ca3af' }}>
                               {ky.soKy === 0 ? 'lãi lẻ ngày' : `kỳ #${ky.soKy}`}

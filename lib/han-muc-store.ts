@@ -498,7 +498,9 @@ export function buildSchedule(hd: HopDongTinDung): KyTraNo[] {
     return _buildLuuDong(hd, ngayKy, ngayDaoHan, ankerDate, coKyLeThuc, todayD)
   }
 
-  if (hd.kyTra === 'quarterly') {
+  // Lãi tháng + gốc quý (kyTra='monthly', kyTraGoc='quarterly') cũng phải đi nhánh quý —
+  // trước đây rơi vào _buildMonthly nên gốc bị trừ MỖI THÁNG.
+  if (hd.kyTra === 'quarterly' || hd.kyTraGoc === 'quarterly') {
     return _buildQuarterly(hd, ngayKy, ngayDaoHan, ankerDate, coKyLeThuc, todayD)
   }
 
