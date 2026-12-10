@@ -605,7 +605,9 @@ export default function LichTraNoTable({ hopDong, rows, fill }: Props) {
 
                   {/* Thao tác gốc quý */}
                   <td style={{ padding: '10px 14px', textAlign: 'center' }} onClick={e => e.stopPropagation()}>
-                    {renderAction(kyGoc)}
+                    {isExpanded
+                      ? <span style={{ fontSize: 10.5, color: '#9ca3af' }}>đánh dấu ở từng tháng ↓</span>
+                      : renderAction(kyGoc)}
                   </td>
                 </tr>,
 
@@ -676,10 +678,7 @@ export default function LichTraNoTable({ hopDong, rows, fill }: Props) {
 
                       {/* Thao tác tháng */}
                       <td style={{ padding: '7px 14px', textAlign: 'center' }} onClick={e => e.stopPropagation()}>
-                        {isLast
-                          ? <span style={{ fontSize: 10.5, color: '#9ca3af' }}>↑ xác nhận trên</span>
-                          : renderActionLaiOnly(ky)
-                        }
+                        {ky.gocTra > 0 ? renderAction(ky) : renderActionLaiOnly(ky)}
                       </td>
                     </tr>
                   )
