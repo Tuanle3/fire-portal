@@ -709,7 +709,12 @@ function monthDiff(a: Date, b: Date): number {
   return (b.getFullYear() - a.getFullYear()) * 12 + (b.getMonth() - a.getMonth())
 }
 function addMonths(d: Date, n: number): Date {
-  const r = new Date(d); r.setMonth(r.getMonth() + n); return r
+  // Kẹp về ngày cuối tháng nếu tháng đích không có ngày đó (VD 31/08 + 1 tháng = 30/09,
+  // không tràn sang 01/10). Luôn tính từ ngày neo gốc nên không bị trôi ngày.
+  const r = new Date(d.getFullYear(), d.getMonth() + n, 1)
+  const cuoiThang = new Date(r.getFullYear(), r.getMonth() + 1, 0).getDate()
+  r.setDate(Math.min(d.getDate(), cuoiThang))
+  return r
 }
 function daysDiff(a: Date, b: Date): number {
   return Math.floor((b.getTime() - a.getTime()) / 86400000)
