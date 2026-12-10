@@ -410,10 +410,8 @@ export default function LichTraNoTable({ hopDong, rows, fill }: Props) {
     // hasStub phải khớp CHÍNH XÁC với logic backend (buildScheduleLaiThangGocQuy):
     // nếu ngày-trong-tháng của "ngày trả gốc đầu tiên" TRÙNG ngày-trong-tháng của
     // "ngày ký" thì không có kỳ lẻ nào cả — rows[0] là kỳ thường, không phải Kỳ 0.
-    const ngayKyDate = hopDong.ngayKy ? new Date(hopDong.ngayKy) : null
-    const ankerDayFE = hopDong.ngayTraGocDauTien ? new Date(hopDong.ngayTraGocDauTien).getDate() : null
-    const hasStub = !!hopDong.ngayTraGocDauTien && !!ngayKyDate && rows.length > 0
-      && ankerDayFE !== ngayKyDate.getDate()
+    // Có Kỳ 0 (lẻ ngày) khi dòng đầu của lịch có soKy = 0
+    const hasStub = rows.length > 0 && rows[0].soKy === 0
     const { stub, groups } = groupByQuarter(rows, hasStub)
     const totalQuarters = groups.length
 

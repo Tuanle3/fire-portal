@@ -480,7 +480,12 @@ export function buildSchedule(hd: HopDongTinDung): KyTraNo[] {
   let ankerDate = ngayKy
   let coKyLeThuc = false
 
-  if (coKyLe) {
+  if (coKyLe && parseDate(hd.ngayTraGocDauTien!).getTime() > ngayKy.getTime()) {
+    // Ngày trả đầu tiên nằm SAU ngày ký → dùng đúng ngày đó (cả tháng/năm):
+    // Kỳ 0 = lãi lẻ ngày từ ngày ký → ngày này, các kỳ sau neo theo ngày này hàng tháng.
+    ankerDate  = parseDate(hd.ngayTraGocDauTien!)
+    coKyLeThuc = true
+  } else if (coKyLe) {
     const ankerDay  = parseDate(hd.ngayTraGocDauTien!).getDate()
     const candidate = new Date(ngayKy.getFullYear(), ngayKy.getMonth(), ankerDay)
     if (candidate.getTime() === ngayKy.getTime()) {
