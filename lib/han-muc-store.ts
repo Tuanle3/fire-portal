@@ -524,12 +524,7 @@ export function buildSchedule(hd: HopDongTinDung): KyTraNo[] {
   let ankerDate = ngayKy
   let coKyLeThuc = false
 
-  if (coKyLe && parseDate(hd.ngayTraGocDauTien!).getTime() > ngayKy.getTime()) {
-    // Ngày trả đầu tiên nằm SAU ngày ký → dùng đúng ngày đó (cả tháng/năm):
-    // Kỳ 0 = lãi lẻ ngày từ ngày ký → ngày này, các kỳ sau neo theo ngày này hàng tháng.
-    ankerDate  = parseDate(hd.ngayTraGocDauTien!)
-    coKyLeThuc = true
-  } else if (coKyLe) {
+  if (coKyLe) {
     const ankerDay  = parseDate(hd.ngayTraGocDauTien!).getDate()
     const candidate = new Date(ngayKy.getFullYear(), ngayKy.getMonth(), ankerDay)
     if (candidate.getTime() === ngayKy.getTime()) {
@@ -639,8 +634,15 @@ function _buildQuarterly(
   const numThang  = Math.max(1, monthDiff(ankerDate, ngayDaoHan))
   const numKyGoc  = hd.soKyTraGoc ?? Math.ceil(numThang / 3)
 
-  // Offset tháng đến kỳ gốc đầu tiên (cách ankerDate bao nhiêu tháng)
-  const gocOffset = anHanQuy * 3 + 3
+  // Offset tháng đến kỳ gốc đầu tiên (cách ankerDate bao nhiêu tháng).
+  // Mặc định: 3 tháng sau ankerDate (+ ân hạn). Nếu người dùng nhập "Ngày trả gốc đầu tiên"
+  // cách ankerDate từ 1 tháng trở lên (VD ký 25/06, neo 28/06, gốc đầu 28/08 → offset 2)
+  // thì gốc đầu tiên rơi đúng tháng đó, quý 1 có thể ngắn hơn 3 tháng (tháng 6-7-8).
+  let gocOffset = anHanQuy * 3 + 3
+  if (hd.ngayTraGocDauTien && anHanQuy === 0) {
+    const off = monthDiff(ankerDate, parseDate(hd.ngayTraGocDauTien))
+    if (off >= 1) gocOffset = off
+  }
 
   const gocCung = hd.gocTraCoDinh && hd.gocTraCoDinh > 0 ? hd.gocTraCoDinh : null
   const gocQuy  = gocCung ?? Math.round(hd.soTienGiaiNgan / numKyGoc)
@@ -665,6 +667,7 @@ function _buildQuarterly(
   }
 
   for (let i = 1; i <= numThangSau; i++) {
+    if (dunNo <= 0) break   // gốc đã trả hết ở kỳ gốc cuối → không sinh kỳ 0 đồng phía sau
     const ngayTra     = addMonths(ankerDate, i)
     const isLastThang = i === numThangSau
     const distFromFirstGoc = i - gocOffset

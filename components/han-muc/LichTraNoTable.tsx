@@ -643,7 +643,7 @@ export default function LichTraNoTable({ hopDong, rows, fill }: Props) {
                           <span style={{ width: 3, height: 22, background: '#D4A64A', borderRadius: 2, display: 'inline-block', flexShrink: 0 }} />
                           <div>
                             <div style={{ fontSize: 11.5, fontWeight: 600, color: '#374151' }}>
-                              {ky.soKy === 0 ? 'Kỳ 0' : `Tháng ${ky.ngayTra.slice(5, 7)}/${ky.ngayTra.slice(0, 4)}`}
+                              {`Tháng ${ky.ngayTra.slice(5, 7)}/${ky.ngayTra.slice(0, 4)}`}
                             </div>
                             <div style={{ fontSize: 10, color: '#9ca3af' }}>
                               {ky.soKy === 0 ? 'lãi lẻ ngày' : `kỳ #${ky.soKy}`}
