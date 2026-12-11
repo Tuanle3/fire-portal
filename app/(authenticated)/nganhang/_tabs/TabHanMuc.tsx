@@ -160,6 +160,12 @@ function GocCungEditor({ hopDong, onSaved }: { hopDong: HopDongTinDung; onSaved:
   )
 }
 
+const fmtNgay = (d?: string) => {
+  if (!d) return '—'
+  const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(d)
+  return m ? `${m[3]}/${m[2]}/${m[1]}` : d
+}
+
 export function TabHanMuc({ mode = 'dai-han' }: { mode?: 'dai-han' | 'vay-ngoai' }) {
   const vayNgoai = mode === 'vay-ngoai'
   const canDelete = useCanDelete()   // chỉ tài khoản admin
@@ -586,7 +592,8 @@ export function TabHanMuc({ mode = 'dai-han' }: { mode?: 'dai-han' | 'vay-ngoai'
                 <th className="r">Gốc đã trả</th>
                 <th className="r">Lãi đã trả</th>
                 <th className="r">Dư nợ gốc còn lại</th>
-                <th>Đáo hạn</th>
+                <th style={{ whiteSpace: 'nowrap' }}>Ngày vay</th>
+                <th style={{ whiteSpace: 'nowrap' }}>Đáo hạn</th>
                 <th>Trạng thái</th>
                 <th style={{ whiteSpace: 'nowrap' }}>Thao tác</th>
               </tr>
@@ -639,7 +646,8 @@ export function TabHanMuc({ mode = 'dai-han' }: { mode?: 'dai-han' | 'vay-ngoai'
                     <td className="r" style={{ whiteSpace: 'nowrap', color: '#b91c1c', fontWeight: 700 }}>
                       {fmtTien(ps.conLai)}
                     </td>
-                    <td>{h.ngayDaoHan}</td>
+                    <td style={{ whiteSpace: 'nowrap' }}>{fmtNgay(h.ngayKy)}</td>
+                    <td style={{ whiteSpace: 'nowrap' }}>{fmtNgay(h.ngayDaoHan)}</td>
                     <td><span className={`nh-badge ${HD_BADGE[h.trangThai]}`}>{HD_LABEL[h.trangThai]}</span></td>
                     <td onClick={e => e.stopPropagation()}>
                       {canDelete && (
@@ -658,7 +666,7 @@ export function TabHanMuc({ mode = 'dai-han' }: { mode?: 'dai-han' | 'vay-ngoai'
                 )
               })}
               {hopDongs.length === 0 && (
-                <tr><td colSpan={13} style={{ textAlign: 'center', color: 'var(--nh-muted2)', padding: 24 }}>Chưa có hợp đồng tín dụng nào.</td></tr>
+                <tr><td colSpan={14} style={{ textAlign: 'center', color: 'var(--nh-muted2)', padding: 24 }}>Chưa có hợp đồng tín dụng nào.</td></tr>
               )}
             </tbody>
             {hopDongs.length > 0 && (
@@ -674,7 +682,7 @@ export function TabHanMuc({ mode = 'dai-han' }: { mode?: 'dai-han' | 'vay-ngoai'
                   <td className="r" style={{ whiteSpace: 'nowrap', color: '#1C3557' }}>{fmtTien(tot.goc)}</td>
                   <td className="r" style={{ whiteSpace: 'nowrap', color: '#b45309' }}>{fmtTien(tot.lai)}</td>
                   <td className="r" style={{ whiteSpace: 'nowrap', color: '#b91c1c' }}>{fmtTien(tot.con)}</td>
-                  <td colSpan={3}></td>
+                  <td colSpan={4}></td>
                 </tr>
               </tfoot>
             )}
