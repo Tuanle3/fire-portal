@@ -1,6 +1,6 @@
 'use client'
 
-import { useEffect, useMemo, useState } from 'react'
+import { Fragment, useEffect, useMemo, useState, type CSSProperties } from 'react'
 import { subscribeHopDong, subscribeLichTraNo, setGocTraCoDinh, tinhHanMucKhaDung, tinhDuNoHienTai, deleteHopDong } from '@/lib/han-muc-store'
 import { HopDongTinDung, KyTraNo, EntityType } from '@/lib/han-muc-types'
 import HopDongForm from '@/components/han-muc/HopDongForm'
@@ -160,6 +160,19 @@ function GocCungEditor({ hopDong, onSaved }: { hopDong: HopDongTinDung; onSaved:
   )
 }
 
+// ── Bộ lọc & sắp xếp bảng Vay ngoài ──
+type SortKey = '' | 'ngayVay' | 'daoHan' | 'ten' | 'nguoi' | 'hanMuc' | 'giaiNgan' | 'laiSuat' | 'duNo'
+const SORT_LABEL: Record<Exclude<SortKey, ''>, string> = {
+  ngayVay: 'Ngày vay', daoHan: 'Ngày đáo hạn', ten: 'Số hợp đồng', nguoi: 'Tên người vay',
+  hanMuc: 'Hạn mức', giaiNgan: 'Giải ngân', laiSuat: 'Lãi suất', duNo: 'Dư nợ gốc còn lại',
+}
+// "2026_Ms Hiền (CC)_3.000" → "Ms Hiền" (bỏ năm, số tiền, ghi chú trong ngoặc)
+const tenNguoiVay = (so: string) => {
+  const m = /^\d{4}\s*[_-]\s*(.+?)(?:\s*_\s*[\d.,]+)?\s*$/.exec((so || '').trim())
+  return (m ? m[1] : so || '').replace(/\s*\(.*?\)\s*/g, ' ').replace(/\s+/g, ' ').trim()
+}
+const cong = (iso: string, n: number) => { const d = new Date(iso); d.setDate(d.getDate() + n); return d.toISOString().slice(0, 10) }
+
 const fmtNgay = (d?: string) => {
   if (!d) return '—'
   const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(d)
@@ -277,6 +290,88 @@ export function TabHanMuc({ mode = 'dai-han' }: { mode?: 'dai-han' | 'vay-ngoai'
   }, [nonKhungList])
   const soQuaHan = nonKhungList.filter(h => h.trangThai === 'qua-han').length
 
+  // ── Bộ lọc / sắp xếp / nhóm (chỉ áp dụng tab Vay ngoài) ──
+  const [fSearch, setFSearch]   = useState('')
+  const [fNguoi, setFNguoi]     = useState('')
+  const [fTT, setFTT]           = useState('')
+  const [fTu, setFTu]           = useState('')   // ngày vay từ
+  const [fDen, setFDen]         = useState('')   // ngày vay đến
+  const [fDaoHan, setFDaoHan]   = useState<'' | '7' | '30' | 'qua'>('')
+  const [fConNo, setFConNo]     = useState(false)
+  const [sortKey, setSortKey]   = useState<SortKey>('')
+  const [sortDir, setSortDir]   = useState<'asc' | 'desc'>('desc')
+  const [groupBy, setGroupBy]   = useState(false)
+  const dangLoc = !!(fSearch || fNguoi || fTT || fTu || fDen || fDaoHan || fConNo)
+  const resetLoc = () => { setFSearch(''); setFNguoi(''); setFTT(''); setFTu(''); setFDen(''); setFDaoHan(''); setFConNo(false) }
+  const clickSort = (k: Exclude<SortKey, ''>) => {
+    if (sortKey === k) setSortDir(d => (d === 'asc' ? 'desc' : 'asc'))
+    else { setSortKey(k); setSortDir(k === 'ten' || k === 'nguoi' ? 'asc' : 'desc') }
+  }
+  const nguoiList = useMemo(
+    () => Array.from(new Set(hopDongs.map(h => tenNguoiVay(h.soHopDong)))).sort((a, b) => a.localeCompare(b, 'vi')),
+    [hopDongs],
+  )
+  const hienThi = useMemo(() => {
+    if (!vayNgoai) return hopDongs
+    const today = new Date().toISOString().slice(0, 10)
+    const q = fSearch.trim().toLowerCase()
+    let list = hopDongs.filter(h => {
+      if (q && !`${h.soHopDong} ${h.nganHang ?? ''}`.toLowerCase().includes(q)) return false
+      if (fNguoi && tenNguoiVay(h.soHopDong) !== fNguoi) return false
+      if (fTT && h.trangThai !== fTT) return false
+      const nv = (h.ngayKy ?? '').slice(0, 10), dh = (h.ngayDaoHan ?? '').slice(0, 10)
+      if (fTu && (!nv || nv < fTu)) return false
+      if (fDen && (!nv || nv > fDen)) return false
+      if (fDaoHan === '7'  && !(dh && dh >= today && dh <= cong(today, 7)))  return false
+      if (fDaoHan === '30' && !(dh && dh >= today && dh <= cong(today, 30))) return false
+      if (fDaoHan === 'qua' && !(dh && dh < today && psOf(h).conLai > 0)) return false
+      if (fConNo && psOf(h).conLai <= 0) return false
+      return true
+    })
+    const val = (h: HopDongTinDung, k: SortKey): string | number => {
+      switch (k) {
+        case 'ngayVay':  return (h.ngayKy ?? '').slice(0, 10)
+        case 'daoHan':   return (h.ngayDaoHan ?? '').slice(0, 10)
+        case 'ten':      return h.soHopDong ?? ''
+        case 'nguoi':    return tenNguoiVay(h.soHopDong)
+        case 'hanMuc':   return h.hanMuc
+        case 'giaiNgan': return h.soTienGiaiNgan
+        case 'laiSuat':  return h.laiSuat
+        case 'duNo':     return psOf(h).conLai
+        default:         return ''
+      }
+    }
+    const cmp = (a: string | number, b: string | number) =>
+      typeof a === 'number' && typeof b === 'number' ? a - b : String(a).localeCompare(String(b), 'vi')
+    const dir = sortDir === 'asc' ? 1 : -1
+    if (sortKey || groupBy) {
+      list = [...list].sort((a, b) => {
+        if (groupBy) {
+          const g = tenNguoiVay(a.soHopDong).localeCompare(tenNguoiVay(b.soHopDong), 'vi')
+          if (g) return g
+        }
+        if (!sortKey) return 0
+        const va = val(a, sortKey), vb = val(b, sortKey)
+        if (va === '' && vb !== '') return 1    // ô trống luôn xuống cuối
+        if (vb === '' && va !== '') return -1
+        return cmp(va, vb) * dir
+      })
+    }
+    return list
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [hopDongs, vayNgoai, fSearch, fNguoi, fTT, fTu, fDen, fDaoHan, fConNo, sortKey, sortDir, groupBy, kyMap, tungLanMap])
+  // Subtotal theo người vay (khi bật "Nhóm theo người vay")
+  const nhomSub = useMemo(() => {
+    const m: Record<string, { n: number; gn: number; goc: number; lai: number; con: number }> = {}
+    hienThi.forEach(h => {
+      const k = tenNguoiVay(h.soHopDong), ps = psOf(h)
+      const x = m[k] ?? (m[k] = { n: 0, gn: 0, goc: 0, lai: 0, con: 0 })
+      x.n++; x.gn += h.soTienGiaiNgan; x.goc += ps.goc; x.lai += ps.lai; x.con += ps.conLai
+    })
+    return m
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [hienThi, kyMap, tungLanMap])
+
   const kyDaTra        = kyList.filter(k => k.trangThai === 'da-tra')
   const soKyLaiDaTra   = kyDaTra.length
   const soKyGocDaTra   = kyDaTra.filter(k => (k.gocThucTra ?? k.gocTra) > 0).length
@@ -386,16 +481,22 @@ export function TabHanMuc({ mode = 'dai-han' }: { mode?: 'dai-han' | 'vay-ngoai'
   }
 
   // Tổng cộng cho dòng cuối bảng (chỉ HĐ vay thật, không tính khung — khớp KPI)
-  const tot = nonKhungList.reduce((a, h) => {
+  const hienThiNK = hienThi.filter(h => h.loaiHD !== 'han-muc-khung')
+  const tot = hienThiNK.reduce((a, h) => {
     const ps = psOf(h)
-    a.gn += h.soTienGiaiNgan; a.goc += ps.goc; a.lai += ps.lai; a.con += ps.conLai
+    a.gn += h.soTienGiaiNgan; a.goc += ps.goc; a.lai += ps.lai; a.con += ps.conLai; a.hm += h.hanMucKhungId ? 0 : h.hanMuc; a.ls += h.laiSuat
     return a
-  }, { gn: 0, goc: 0, lai: 0, con: 0 })
+  }, { gn: 0, goc: 0, lai: 0, con: 0, hm: 0, ls: 0 })
   const khungTong = khungList.reduce((a, k) => {
     const kd = khaDungMap[k.id]
     if (kd) { a.hm += kd.tongHanMuc; a.dung += kd.daSuDung; a.kha += kd.khaDung }
     return a
   }, { hm: 0, dung: 0, kha: 0 })
+  const sortTh = (k: Exclude<SortKey, ''>, style?: CSSProperties) =>
+    vayNgoai ? { onClick: () => clickSort(k), style: { cursor: 'pointer', userSelect: 'none' as const, ...style }, title: 'Bấm để sắp xếp' } : { style }
+  const ind = (k: Exclude<SortKey, ''>) => (vayNgoai && sortKey === k ? (sortDir === 'asc' ? ' ▲' : ' ▼') : '')
+  const fInp = (extra?: CSSProperties): CSSProperties =>
+    ({ font: 'inherit', fontSize: 12, padding: '4px 6px', border: '1px solid #cbd5e1', borderRadius: 6, background: '#fff', ...extra })
 
   return (
     <div ref={fillRef} style={rootStyle}>
@@ -543,7 +644,7 @@ export function TabHanMuc({ mode = 'dai-han' }: { mode?: 'dai-han' | 'vay-ngoai'
         <div className="nh-card-head" style={{ flex: '0 0 auto' }}>
           <div style={{ display: 'flex', gap: 4, flexWrap: 'wrap', alignItems: 'center' }}>
             {vayNgoai ? (
-              <span style={{ fontWeight: 700, fontSize: 13, color: 'var(--nh-navy)' }}>🤝 Các khoản Vay ngoài ({hopDongs.length})</span>
+              <span style={{ fontWeight: 700, fontSize: 13, color: 'var(--nh-navy)' }}>🤝 Các khoản Vay ngoài ({dangLoc ? `${hienThi.length}/${hopDongs.length}` : hopDongs.length})</span>
             ) : ENTITY_TABS.map(t => (
               <button
                 key={t}
@@ -558,10 +659,10 @@ export function TabHanMuc({ mode = 'dai-han' }: { mode?: 'dai-han' | 'vay-ngoai'
           <div style={{ display: 'flex', gap: 8 }}>
             <button
               className="btn-ghost"
-              disabled={hopDongs.length === 0}
+              disabled={hienThi.length === 0}
               onClick={() => exportDanhSachHopDongDaiHanExcel(
-                hopDongs, kyMap, undefined,
-                Object.fromEntries(hopDongs.map(h => [h.id, psOf(h)])),
+                hienThi, kyMap, undefined,
+                Object.fromEntries(hienThi.map(h => [h.id, psOf(h)])),
                 vayNgoai
                   ? tungLanAll.reduce<Record<string, Record<string, unknown>[]>>((m, r) => {
                       (m[r.hopDongId] ??= []).push(r as unknown as Record<string, unknown>); return m
@@ -575,34 +676,87 @@ export function TabHanMuc({ mode = 'dai-han' }: { mode?: 'dai-han' | 'vay-ngoai'
             <button className="btn-primary" onClick={() => { setEditing(null); setFormOpen(true) }}>+ Thêm hợp đồng</button>
           </div>
         </div>
+        {vayNgoai && (
+          <div style={{ flex: '0 0 auto', display: 'flex', flexWrap: 'wrap', gap: '6px 10px', alignItems: 'center', padding: '6px 12px', borderBottom: '1px solid #e2e8f0', background: '#f8fafc', fontSize: 12 }}>
+            <input value={fSearch} onChange={e => setFSearch(e.target.value)} placeholder="🔍 Tìm số hợp đồng..." style={fInp({ width: 170 })} />
+            <select value={fNguoi} onChange={e => setFNguoi(e.target.value)} style={fInp()}>
+              <option value="">Tất cả người vay</option>
+              {nguoiList.map(n => <option key={n} value={n}>{n}</option>)}
+            </select>
+            <select value={fTT} onChange={e => setFTT(e.target.value)} style={fInp()}>
+              <option value="">Mọi trạng thái</option>
+              {(Object.keys(HD_LABEL) as (keyof typeof HD_LABEL)[]).map(k => <option key={k} value={k}>{HD_LABEL[k]}</option>)}
+            </select>
+            <span style={{ color: '#64748b' }}>Ngày vay</span>
+            <input type="date" value={fTu} onChange={e => setFTu(e.target.value)} style={fInp()} />
+            <span style={{ color: '#64748b' }}>→</span>
+            <input type="date" value={fDen} onChange={e => setFDen(e.target.value)} style={fInp()} />
+            <select value={fDaoHan} onChange={e => setFDaoHan(e.target.value as '' | '7' | '30' | 'qua')} style={fInp()}>
+              <option value="">Đáo hạn: tất cả</option>
+              <option value="7">Đáo hạn trong 7 ngày</option>
+              <option value="30">Đáo hạn trong 30 ngày</option>
+              <option value="qua">Đã quá hạn còn nợ</option>
+            </select>
+            <label style={{ display: 'flex', alignItems: 'center', gap: 4, cursor: 'pointer' }}>
+              <input type="checkbox" checked={fConNo} onChange={e => setFConNo(e.target.checked)} /> Còn dư nợ
+            </label>
+            <span style={{ borderLeft: '1px solid #cbd5e1', height: 18 }} />
+            <span style={{ color: '#64748b' }}>Sắp xếp</span>
+            <select value={sortKey} onChange={e => setSortKey(e.target.value as SortKey)} style={fInp()}>
+              <option value="">Mặc định</option>
+              {(Object.keys(SORT_LABEL) as Exclude<SortKey, ''>[]).map(k => <option key={k} value={k}>{SORT_LABEL[k]}</option>)}
+            </select>
+            <button className="btn-ghost" disabled={!sortKey} onClick={() => setSortDir(d => (d === 'asc' ? 'desc' : 'asc'))} title="Đổi chiều sắp xếp">
+              {sortDir === 'asc' ? '↑ Tăng' : '↓ Giảm'}
+            </button>
+            <label style={{ display: 'flex', alignItems: 'center', gap: 4, cursor: 'pointer' }}>
+              <input type="checkbox" checked={groupBy} onChange={e => setGroupBy(e.target.checked)} /> Nhóm theo người vay
+            </label>
+            {dangLoc && <button className="btn-ghost" onClick={resetLoc}>✕ Xoá lọc</button>}
+          </div>
+        )}
         <div className="nh-card-body nhp-stick" style={{ padding: 0, flex: '1 1 0', minHeight: 0, overflow: 'auto' }}>
           <table className="nh-tbl" style={{ minWidth: 1100 }}>
             <thead>
               <tr>
-                <th>Số hợp đồng</th>
+                <th {...sortTh('ten')}>Số hợp đồng{ind('ten')}</th>
                 <th>Pháp nhân</th>
                 <th>Ngân hàng</th>
-                <th className="r">Hạn mức</th>
-                <th className="r">Giải ngân</th>
-                <th className="r">Lãi suất</th>
+                <th className="r" {...sortTh('hanMuc')}>Hạn mức{ind('hanMuc')}</th>
+                <th className="r" {...sortTh('giaiNgan')}>Giải ngân{ind('giaiNgan')}</th>
+                <th className="r" {...sortTh('laiSuat')}>Lãi suất{ind('laiSuat')}</th>
                 <th className="r" style={{ whiteSpace: 'nowrap' }}>
                   <div>Kỳ gốc đã trả</div>
                   <div style={{ fontWeight: 400, opacity: 0.7, fontSize: 10 }}>/ Kỳ lãi đã trả</div>
                 </th>
                 <th className="r">Gốc đã trả</th>
                 <th className="r">Lãi đã trả</th>
-                <th className="r">Dư nợ gốc còn lại</th>
-                <th style={{ whiteSpace: 'nowrap' }}>Ngày vay</th>
-                <th style={{ whiteSpace: 'nowrap' }}>Đáo hạn</th>
+                <th className="r" {...sortTh('duNo')}>Dư nợ gốc còn lại{ind('duNo')}</th>
+                <th {...sortTh('ngayVay', { whiteSpace: 'nowrap' })}>Ngày vay{ind('ngayVay')}</th>
+                <th {...sortTh('daoHan', { whiteSpace: 'nowrap' })}>Đáo hạn{ind('daoHan')}</th>
                 <th>Trạng thái</th>
                 <th style={{ whiteSpace: 'nowrap' }}>Thao tác</th>
               </tr>
             </thead>
             <tbody>
-              {hopDongs.map(h => {
+              {hienThi.map((h, i) => {
                 const ps = psOf(h)
+                const nguoi = tenNguoiVay(h.soHopDong)
+                const dauNhom = vayNgoai && groupBy && (i === 0 || tenNguoiVay(hienThi[i - 1].soHopDong) !== nguoi)
+                const sub = nhomSub[nguoi]
                 return (
-                  <tr key={h.id} style={{ cursor: 'pointer' }} onClick={() => setSelected(h)}>
+                  <Fragment key={h.id}>
+                  {dauNhom && sub && (
+                    <tr style={{ background: '#eef2f7', fontWeight: 700, color: '#1C3557' }}>
+                      <td colSpan={5}>👤 {nguoi} <span style={{ fontWeight: 400, color: '#64748b' }}>· {sub.n} hợp đồng</span></td>
+                      <td></td><td></td>
+                      <td className="r" style={{ whiteSpace: 'nowrap' }}>{fmtTien(sub.goc)}</td>
+                      <td className="r" style={{ whiteSpace: 'nowrap', color: '#b45309' }}>{fmtTien(sub.lai)}</td>
+                      <td className="r" style={{ whiteSpace: 'nowrap', color: '#b91c1c' }}>{fmtTien(sub.con)}</td>
+                      <td colSpan={4}></td>
+                    </tr>
+                  )}
+                  <tr style={{ cursor: 'pointer' }} onClick={() => setSelected(h)}>
                     <td style={{ fontWeight: 700, color: 'var(--nh-navy)' }}>
                       {h.soHopDong}
                       {h.gocTraCoDinh && (
@@ -663,21 +817,24 @@ export function TabHanMuc({ mode = 'dai-han' }: { mode?: 'dai-han' | 'vay-ngoai'
                       )}
                     </td>
                   </tr>
+                  </Fragment>
                 )
               })}
-              {hopDongs.length === 0 && (
-                <tr><td colSpan={14} style={{ textAlign: 'center', color: 'var(--nh-muted2)', padding: 24 }}>Chưa có hợp đồng tín dụng nào.</td></tr>
+              {hienThi.length === 0 && (
+                <tr><td colSpan={14} style={{ textAlign: 'center', color: 'var(--nh-muted2)', padding: 24 }}>
+                  {hopDongs.length > 0 ? 'Không có hợp đồng nào khớp bộ lọc.' : 'Chưa có hợp đồng tín dụng nào.'}
+                </td></tr>
               )}
             </tbody>
-            {hopDongs.length > 0 && (
+            {hienThi.length > 0 && (
               <tfoot>
                 <tr>
                   <td colSpan={3} style={{ textAlign: 'right', color: 'var(--nh-muted)', paddingRight: 12 }}>
-                    Tổng cộng ({nonKhungList.length} hợp đồng vay{khungList.length > 0 ? ` · ${khungList.length} khung` : ''})
+                    Tổng cộng{dangLoc ? ' (đã lọc)' : ''} ({hienThiNK.length} hợp đồng vay{khungList.length > 0 && !dangLoc ? ` · ${khungList.length} khung` : ''})
                   </td>
-                  <td className="r" style={{ whiteSpace: 'nowrap' }}>{fmtTien(tongHanMuc)}</td>
+                  <td className="r" style={{ whiteSpace: 'nowrap' }}>{fmtTien(tot.hm)}</td>
                   <td className="r" style={{ whiteSpace: 'nowrap' }}>{fmtTien(tot.gn)}</td>
-                  <td className="r">{laiSuatBQ.toFixed(2)}%<div style={{ fontSize: 10, fontWeight: 400, color: 'var(--nh-muted)' }}>bình quân</div></td>
+                  <td className="r">{(hienThiNK.length ? tot.ls / hienThiNK.length : 0).toFixed(2)}%<div style={{ fontSize: 10, fontWeight: 400, color: 'var(--nh-muted)' }}>bình quân</div></td>
                   <td></td>
                   <td className="r" style={{ whiteSpace: 'nowrap', color: '#1C3557' }}>{fmtTien(tot.goc)}</td>
                   <td className="r" style={{ whiteSpace: 'nowrap', color: '#b45309' }}>{fmtTien(tot.lai)}</td>
