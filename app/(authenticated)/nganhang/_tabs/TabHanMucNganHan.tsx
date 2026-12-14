@@ -1,6 +1,6 @@
 'use client'
 
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, type MouseEvent as RMouseEvent } from 'react'
 import {
   subscribeHanMucNganHan, subscribeBoHoSo, subscribeAllKyThuNH, subscribeKyThuNH, subscribeTraGocGiuaKy,
   saveHanMucNganHan, deleteHanMucNganHan,
@@ -1215,11 +1215,98 @@ function ChiTietKhung({ khung, onBack }: ChiTietKhungProps) {
       daXong: k.trangThai === 'da-thu', daThu: k.trangThai === 'da-thu' ? (k.tongThucThu ?? k.tongThu) : undefined,
     }))), [boList, kyThuMap])
   // Tìm nhanh: gõ đủ số bộ hồ sơ hoặc vài số đuôi (khớp ở bất kỳ vị trí, không phân biệt hoa/thường)
+  // Bộ lọc + sắp xếp danh sách bộ hồ sơ
+  type SortKeyBo = '' | 'so' | 'ngayGN' | 'daoHan' | 'giaiNgan' | 'gocDaTra' | 'duNo' | 'laiSuat'
+  const SORT_BO: Record<Exclude<SortKeyBo, ''>, string> = {
+    so: 'Số bộ hồ sơ', ngayGN: 'Ngày giải ngân', daoHan: 'Ngày đáo hạn',
+    giaiNgan: 'Giải ngân', gocDaTra: 'Gốc đã trả', duNo: 'Dư nợ còn', laiSuat: 'Lãi suất',
+  }
+  // Sắp xếp nhiều cấp (tối đa 3): cấp 1 ưu tiên nhất, bằng nhau thì xét cấp 2, 3
+  const MAX_SORT = 3
+  type SortLv = { k: Exclude<SortKeyBo, ''>; d: 'asc' | 'desc' }
+  const [sorts, setSorts]       = useState<SortLv[]>([])
+  const [sortOpen, setSortOpen] = useState(false)
+  const [fTT, setFTT]         = useState('')
+  const [fTu, setFTu]         = useState('')   // ngày giải ngân từ
+  const [fDen, setFDen]       = useState('')   // ngày giải ngân đến
+  const [fDaoHan, setFDaoHan] = useState<'' | '7' | '30' | 'qua'>('')
+  const [fConNo, setFConNo]   = useState(false)
+  const [fQuaHan, setFQuaHan] = useState(false)  // có kỳ lãi quá hạn
+  const dangLoc = !!(timBo.trim() || fTT || fTu || fDen || fDaoHan || fConNo || fQuaHan)
+  const resetLoc = () => { setTimBo(''); setFTT(''); setFTu(''); setFDen(''); setFDaoHan(''); setFConNo(false); setFQuaHan(false) }
+  const dirMacDinh = (k: Exclude<SortKeyBo, ''>): 'asc' | 'desc' => (k === 'so' || k === 'ngayGN' || k === 'daoHan' ? 'asc' : 'desc')
+  // Bấm tiêu đề: đổi sang sắp xếp theo cột đó (bấm lại = đảo chiều). Shift+bấm: thêm làm tiêu chí phụ.
+  const clickSort = (k: Exclude<SortKeyBo, ''>, shift: boolean) => setSorts(cur => {
+    const i = cur.findIndex(x => x.k === k)
+    if (shift) {
+      if (i >= 0) return cur.map((x, j) => (j === i ? { ...x, d: x.d === 'asc' ? 'desc' : 'asc' } : x))
+      return cur.length >= MAX_SORT ? [...cur.slice(0, MAX_SORT - 1), { k, d: dirMacDinh(k) }] : [...cur, { k, d: dirMacDinh(k) }]
+    }
+    if (i === 0) return cur.map((x, j) => (j === 0 ? { ...x, d: x.d === 'asc' ? 'desc' : 'asc' } : x))
+    return [{ k, d: dirMacDinh(k) }]
+  })
+  const setLevel = (i: number, k: SortKeyBo) => setSorts(cur => {
+    if (!k) return cur.filter((_, j) => j !== i)
+    const rest = cur.filter((x, j) => j !== i && x.k !== k)   // 1 cột chỉ xuất hiện 1 lần
+    const lv: SortLv = { k, d: cur[i]?.d ?? dirMacDinh(k) }
+    const at = Math.min(i, rest.length)
+    return [...rest.slice(0, at), lv, ...rest.slice(at)].slice(0, MAX_SORT)
+  })
+  const toggleDir = (i: number) => setSorts(cur => cur.map((x, j) => (j === i ? { ...x, d: x.d === 'asc' ? 'desc' : 'asc' } : x)))
+  const sortTh = (k: Exclude<SortKeyBo, ''>) => ({
+    onClick: (e: RMouseEvent) => clickSort(k, e.shiftKey), title: 'Bấm để sắp xếp · Shift+bấm để thêm tiêu chí phụ',
+    style: { ...stickyTh, cursor: 'pointer', userSelect: 'none' as const },
+  })
+  const ind = (k: Exclude<SortKeyBo, ''>) => {
+    const i = sorts.findIndex(x => x.k === k)
+    return i < 0 ? '' : ` ${sorts[i].d === 'asc' ? '▲' : '▼'}${sorts.length > 1 ? i + 1 : ''}`
+  }
   const boRowsLoc = useMemo(() => {
     const q = timBo.trim().toLowerCase().replace(/\s+/g, '')
-    if (!q) return boRows
-    return boRows.filter(r => (r.bo.soBoHoSo ?? '').toLowerCase().replace(/\s+/g, '').includes(q))
-  }, [boRows, timBo])
+    const today = new Date().toISOString().slice(0, 10)
+    const plus = (n: number) => { const d = new Date(today); d.setDate(d.getDate() + n); return d.toISOString().slice(0, 10) }
+    let list = boRows.filter(r => {
+      const b = r.bo
+      if (q && !(b.soBoHoSo ?? '').toLowerCase().replace(/\s+/g, '').includes(q)) return false
+      if (fTT && b.trangThai !== fTT) return false
+      const gn = (b.ngayGiaiNgan ?? '').slice(0, 10), dh = (b.ngayDaoHan ?? '').slice(0, 10)
+      if (fTu && (!gn || gn < fTu)) return false
+      if (fDen && (!gn || gn > fDen)) return false
+      if (fDaoHan === '7'   && !(dh && dh >= today && dh <= plus(7)))  return false
+      if (fDaoHan === '30'  && !(dh && dh >= today && dh <= plus(30))) return false
+      if (fDaoHan === 'qua' && !(dh && dh < today && r.duNo > 0)) return false
+      if (fConNo && r.duNo <= 0) return false
+      if (fQuaHan && r.kyQuaHan <= 0) return false
+      return true
+    })
+    if (sorts.length) {
+      const val = (r: typeof boRows[number], k: SortKeyBo): string | number => {
+        switch (k) {
+          case 'so':       return r.bo.soBoHoSo ?? ''
+          case 'ngayGN':   return (r.bo.ngayGiaiNgan ?? '').slice(0, 10)
+          case 'daoHan':   return (r.bo.ngayDaoHan ?? '').slice(0, 10)
+          case 'giaiNgan': return r.bo.soTienGiaiNgan
+          case 'gocDaTra': return r.gocDaTra
+          case 'duNo':     return r.duNo
+          case 'laiSuat':  return r.bo.laiSuat
+          default:         return ''
+        }
+      }
+      list = [...list].sort((a, b) => {
+        for (const { k, d } of sorts) {
+          const va = val(a, k), vb = val(b, k)
+          if (va === vb) continue
+          if (va === '') return 1           // ô trống luôn xuống cuối
+          if (vb === '') return -1
+          const c = typeof va === 'number' && typeof vb === 'number'
+            ? va - vb : String(va).localeCompare(String(vb), 'vi', { numeric: true })
+          if (c) return d === 'asc' ? c : -c
+        }
+        return 0
+      })
+    }
+    return list
+  }, [boRows, timBo, fTT, fTu, fDen, fDaoHan, fConNo, fQuaHan, sorts])
   const tongGN   = boRowsLoc.reduce((s, r) => s + r.bo.soTienGiaiNgan, 0)
   const tongGoc  = boRowsLoc.reduce((s, r) => s + r.gocDaTra, 0)
   const tongDuNo = boRowsLoc.reduce((s, r) => s + r.duNo, 0)
@@ -1301,7 +1388,49 @@ function ChiTietKhung({ khung, onBack }: ChiTietKhungProps) {
           </button>
 
           {view === 'list' && (
-            <div style={{ marginLeft: 'auto', position: 'relative', padding: '5px 0' }}>
+            <div style={{ marginLeft: 'auto', display: 'flex', flexWrap: 'wrap', gap: 6, alignItems: 'center', padding: '5px 0', fontSize: 12 }}>
+              <select value={fTT} onChange={e => setFTT(e.target.value)} style={{ ...inputBaseCls, width: 'auto' }}>
+                <option value="">Mọi trạng thái</option>
+                {(Object.keys(LABEL_BO) as (keyof typeof LABEL_BO)[]).map(k => <option key={k} value={k}>{LABEL_BO[k]}</option>)}
+              </select>
+              <span style={{ color: '#64748b' }}>GN</span>
+              <input type="date" value={fTu} onChange={e => setFTu(e.target.value)} style={{ ...inputBaseCls, width: 'auto' }} />
+              <span style={{ color: '#64748b' }}>→</span>
+              <input type="date" value={fDen} onChange={e => setFDen(e.target.value)} style={{ ...inputBaseCls, width: 'auto' }} />
+              <select value={fDaoHan} onChange={e => setFDaoHan(e.target.value as '' | '7' | '30' | 'qua')} style={{ ...inputBaseCls, width: 'auto' }}>
+                <option value="">Đáo hạn: tất cả</option>
+                <option value="7">Đáo hạn trong 7 ngày</option>
+                <option value="30">Đáo hạn trong 30 ngày</option>
+                <option value="qua">Quá đáo hạn còn nợ</option>
+              </select>
+              <label style={{ display: 'flex', alignItems: 'center', gap: 3, cursor: 'pointer' }}>
+                <input type="checkbox" checked={fConNo} onChange={e => setFConNo(e.target.checked)} /> Còn dư nợ
+              </label>
+              <label style={{ display: 'flex', alignItems: 'center', gap: 3, cursor: 'pointer' }}>
+                <input type="checkbox" checked={fQuaHan} onChange={e => setFQuaHan(e.target.checked)} /> Có kỳ QH
+              </label>
+              <span style={{ borderLeft: '1px solid #cbd5e1', height: 18 }} />
+              <button className="btn-ghost" onClick={() => setSortOpen(o => !o)}
+                style={sorts.length ? { borderColor: '#1C3557', color: '#1C3557', fontWeight: 700 } : undefined}>
+                ⇅ Sắp xếp{sorts.length ? ` (${sorts.length})` : ''}
+              </button>
+              {sortOpen && [0, 1, 2].map(i => {
+                if (i > sorts.length) return null   // chỉ hiện cấp kế tiếp khi cấp trước đã chọn
+                const cur = sorts[i]
+                return (
+                  <span key={i} style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+                    <span style={{ color: '#64748b' }}>{i === 0 ? 'Theo' : 'rồi theo'}</span>
+                    <select value={cur?.k ?? ''} onChange={e => setLevel(i, e.target.value as SortKeyBo)} style={{ ...inputBaseCls, width: 'auto' }}>
+                      <option value="">{i === 0 ? '— không —' : '— thêm tiêu chí —'}</option>
+                      {(Object.keys(SORT_BO) as Exclude<SortKeyBo, ''>[]).map(k => <option key={k} value={k}>{SORT_BO[k]}</option>)}
+                    </select>
+                    {cur && <button className="btn-ghost" onClick={() => toggleDir(i)} title="Đổi chiều">{cur.d === 'asc' ? '↑ Tăng' : '↓ Giảm'}</button>}
+                  </span>
+                )
+              })}
+              {sorts.length > 0 && <button className="btn-ghost" onClick={() => setSorts([])} title="Bỏ sắp xếp">✕ Bỏ sắp xếp</button>}
+              {dangLoc && <button className="btn-ghost" onClick={resetLoc}>✕ Xoá lọc</button>}
+            <div style={{ position: 'relative' }}>
               <input
                 value={timBo} onChange={e => setTimBo(e.target.value)}
                 placeholder="🔍 Tìm số bộ hồ sơ (gõ đủ hoặc 4 số đuôi)"
@@ -1313,6 +1442,7 @@ function ChiTietKhung({ khung, onBack }: ChiTietKhungProps) {
                   <X size={13} />
                 </button>
               )}
+            </div>
             </div>
           )}
 
@@ -1363,13 +1493,13 @@ function ChiTietKhung({ khung, onBack }: ChiTietKhungProps) {
             <table className="nh-tbl" style={{ minWidth: 820, borderCollapse: 'separate', borderSpacing: 0, width: '100%' }}>
               <thead>
                 <tr>
-                  <th style={stickyTh}>Bộ hồ sơ</th>
-                  <th style={stickyTh}>Ngày GN</th>
-                  <th style={stickyTh}>Đáo hạn</th>
-                  <th className="r" style={stickyTh}>Giải ngân</th>
-                  <th className="r" style={stickyTh}>Gốc đã trả</th>
-                  <th className="r" style={stickyTh}>Dư nợ còn</th>
-                  <th style={stickyTh}>Lãi suất</th>
+                  <th {...sortTh('so')}>Bộ hồ sơ{ind('so')}</th>
+                  <th {...sortTh('ngayGN')}>Ngày GN{ind('ngayGN')}</th>
+                  <th {...sortTh('daoHan')}>Đáo hạn{ind('daoHan')}</th>
+                  <th className="r" {...sortTh('giaiNgan')}>Giải ngân{ind('giaiNgan')}</th>
+                  <th className="r" {...sortTh('gocDaTra')}>Gốc đã trả{ind('gocDaTra')}</th>
+                  <th className="r" {...sortTh('duNo')}>Dư nợ còn{ind('duNo')}</th>
+                  <th {...sortTh('laiSuat')}>Lãi suất{ind('laiSuat')}</th>
                   <th style={stickyTh}>Kỳ lãi</th>
                   <th style={stickyTh}>Trạng thái</th>
                   <th style={stickyTh}></th>
@@ -1410,6 +1540,11 @@ function ChiTietKhung({ khung, onBack }: ChiTietKhungProps) {
                     </td>
                   </tr>
                 ))}
+                {boList.length > 0 && boRowsLoc.length === 0 && (
+                  <tr><td colSpan={10} style={{ textAlign: 'center', color: 'var(--nh-muted2)', padding: 28 }}>
+                    Không có bộ hồ sơ nào khớp bộ lọc.
+                  </td></tr>
+                )}
                 {boList.length === 0 && (
                   <tr><td colSpan={10} style={{ textAlign: 'center', color: 'var(--nh-muted2)', padding: 28 }}>
                     Chưa có bộ hồ sơ giải ngân nào. Bấm "+ Giải ngân mới" để bắt đầu.
@@ -1419,7 +1554,7 @@ function ChiTietKhung({ khung, onBack }: ChiTietKhungProps) {
               {boList.length > 0 && (
                 <tfoot>
                   <tr style={{ fontWeight: 700 }}>
-                    <td colSpan={3} style={{ ...stickyTf, textAlign: 'right', color: 'var(--nh-muted)', paddingRight: 12 }}>Tổng cộng ({timBo.trim() ? `${boRowsLoc.length}/${boList.length}` : boList.length} bộ):</td>
+                    <td colSpan={3} style={{ ...stickyTf, textAlign: 'right', color: 'var(--nh-muted)', paddingRight: 12 }}>Tổng cộng ({dangLoc ? `${boRowsLoc.length}/${boList.length}` : boList.length} bộ):</td>
                     <td className="r" style={stickyTf}>{fmtTien(tongGN)}</td>
                     <td className="r" style={{ ...stickyTf, color: '#15803d' }}>{fmtTien(tongGoc)}</td>
                     <td className="r" style={{ ...stickyTf, color: '#b91c1c' }}>{fmtTien(tongDuNo)}</td>

@@ -1,6 +1,6 @@
 'use client'
 
-import { Fragment, useEffect, useMemo, useState, type CSSProperties } from 'react'
+import { Fragment, useEffect, useMemo, useState, type CSSProperties, type MouseEvent as RMouseEvent } from 'react'
 import { subscribeHopDong, subscribeLichTraNo, setGocTraCoDinh, tinhHanMucKhaDung, tinhDuNoHienTai, deleteHopDong } from '@/lib/han-muc-store'
 import { HopDongTinDung, KyTraNo, EntityType } from '@/lib/han-muc-types'
 import HopDongForm from '@/components/han-muc/HopDongForm'
@@ -298,15 +298,33 @@ export function TabHanMuc({ mode = 'dai-han' }: { mode?: 'dai-han' | 'vay-ngoai'
   const [fDen, setFDen]         = useState('')   // ngày vay đến
   const [fDaoHan, setFDaoHan]   = useState<'' | '7' | '30' | 'qua'>('')
   const [fConNo, setFConNo]     = useState(false)
-  const [sortKey, setSortKey]   = useState<SortKey>('')
-  const [sortDir, setSortDir]   = useState<'asc' | 'desc'>('desc')
+  // Sắp xếp nhiều cấp (tối đa 3): cấp 1 ưu tiên nhất, bằng nhau thì xét cấp 2, 3
+  const MAX_SORT = 3
+  type SortLv = { k: Exclude<SortKey, ''>; d: 'asc' | 'desc' }
+  const [sorts, setSorts]       = useState<SortLv[]>([])
+  const [sortOpen, setSortOpen] = useState(false)
   const [groupBy, setGroupBy]   = useState(false)
   const dangLoc = !!(fSearch || fNguoi || fTT || fTu || fDen || fDaoHan || fConNo)
   const resetLoc = () => { setFSearch(''); setFNguoi(''); setFTT(''); setFTu(''); setFDen(''); setFDaoHan(''); setFConNo(false) }
-  const clickSort = (k: Exclude<SortKey, ''>) => {
-    if (sortKey === k) setSortDir(d => (d === 'asc' ? 'desc' : 'asc'))
-    else { setSortKey(k); setSortDir(k === 'ten' || k === 'nguoi' ? 'asc' : 'desc') }
-  }
+  const dirMacDinh = (k: Exclude<SortKey, ''>): 'asc' | 'desc' => (k === 'ten' || k === 'nguoi' || k === 'ngayVay' || k === 'daoHan' ? 'asc' : 'desc')
+  // Bấm tiêu đề: sắp xếp theo cột đó (bấm lại = đảo chiều). Shift+bấm: thêm làm tiêu chí phụ.
+  const clickSort = (k: Exclude<SortKey, ''>, shift: boolean) => setSorts(cur => {
+    const i = cur.findIndex(x => x.k === k)
+    if (shift) {
+      if (i >= 0) return cur.map((x, j) => (j === i ? { ...x, d: x.d === 'asc' ? 'desc' : 'asc' } : x))
+      return cur.length >= MAX_SORT ? [...cur.slice(0, MAX_SORT - 1), { k, d: dirMacDinh(k) }] : [...cur, { k, d: dirMacDinh(k) }]
+    }
+    if (i === 0) return cur.map((x, j) => (j === 0 ? { ...x, d: x.d === 'asc' ? 'desc' : 'asc' } : x))
+    return [{ k, d: dirMacDinh(k) }]
+  })
+  const setLevel = (i: number, k: SortKey) => setSorts(cur => {
+    if (!k) return cur.filter((_, j) => j !== i)
+    const rest = cur.filter((x, j) => j !== i && x.k !== k)   // 1 cột chỉ xuất hiện 1 lần
+    const lv: SortLv = { k, d: cur[i]?.d ?? dirMacDinh(k) }
+    const at = Math.min(i, rest.length)
+    return [...rest.slice(0, at), lv, ...rest.slice(at)].slice(0, MAX_SORT)
+  })
+  const toggleDir = (i: number) => setSorts(cur => cur.map((x, j) => (j === i ? { ...x, d: x.d === 'asc' ? 'desc' : 'asc' } : x)))
   const nguoiList = useMemo(
     () => Array.from(new Set(hopDongs.map(h => tenNguoiVay(h.soHopDong)))).sort((a, b) => a.localeCompare(b, 'vi')),
     [hopDongs],
@@ -343,23 +361,26 @@ export function TabHanMuc({ mode = 'dai-han' }: { mode?: 'dai-han' | 'vay-ngoai'
     }
     const cmp = (a: string | number, b: string | number) =>
       typeof a === 'number' && typeof b === 'number' ? a - b : String(a).localeCompare(String(b), 'vi')
-    const dir = sortDir === 'asc' ? 1 : -1
-    if (sortKey || groupBy) {
+    if (sorts.length || groupBy) {
       list = [...list].sort((a, b) => {
         if (groupBy) {
           const g = tenNguoiVay(a.soHopDong).localeCompare(tenNguoiVay(b.soHopDong), 'vi')
           if (g) return g
         }
-        if (!sortKey) return 0
-        const va = val(a, sortKey), vb = val(b, sortKey)
-        if (va === '' && vb !== '') return 1    // ô trống luôn xuống cuối
-        if (vb === '' && va !== '') return -1
-        return cmp(va, vb) * dir
+        for (const { k, d } of sorts) {
+          const va = val(a, k), vb = val(b, k)
+          if (va === vb) continue
+          if (va === '') return 1           // ô trống luôn xuống cuối
+          if (vb === '') return -1
+          const c = cmp(va, vb)
+          if (c) return d === 'asc' ? c : -c
+        }
+        return 0
       })
     }
     return list
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [hopDongs, vayNgoai, fSearch, fNguoi, fTT, fTu, fDen, fDaoHan, fConNo, sortKey, sortDir, groupBy, kyMap, tungLanMap])
+  }, [hopDongs, vayNgoai, fSearch, fNguoi, fTT, fTu, fDen, fDaoHan, fConNo, sorts, groupBy, kyMap, tungLanMap])
   // Subtotal theo người vay (khi bật "Nhóm theo người vay")
   const nhomSub = useMemo(() => {
     const m: Record<string, { n: number; gn: number; goc: number; lai: number; con: number }> = {}
@@ -493,8 +514,11 @@ export function TabHanMuc({ mode = 'dai-han' }: { mode?: 'dai-han' | 'vay-ngoai'
     return a
   }, { hm: 0, dung: 0, kha: 0 })
   const sortTh = (k: Exclude<SortKey, ''>, style?: CSSProperties) =>
-    vayNgoai ? { onClick: () => clickSort(k), style: { cursor: 'pointer', userSelect: 'none' as const, ...style }, title: 'Bấm để sắp xếp' } : { style }
-  const ind = (k: Exclude<SortKey, ''>) => (vayNgoai && sortKey === k ? (sortDir === 'asc' ? ' ▲' : ' ▼') : '')
+    vayNgoai ? { onClick: (e: RMouseEvent) => clickSort(k, e.shiftKey), style: { cursor: 'pointer', userSelect: 'none' as const, ...style }, title: 'Bấm để sắp xếp · Shift+bấm để thêm tiêu chí phụ' } : { style }
+  const ind = (k: Exclude<SortKey, ''>) => {
+    const i = sorts.findIndex(x => x.k === k)
+    return vayNgoai && i >= 0 ? ` ${sorts[i].d === 'asc' ? '▲' : '▼'}${sorts.length > 1 ? i + 1 : ''}` : ''
+  }
   const fInp = (extra?: CSSProperties): CSSProperties =>
     ({ font: 'inherit', fontSize: 12, padding: '4px 6px', border: '1px solid #cbd5e1', borderRadius: 6, background: '#fff', ...extra })
 
@@ -701,14 +725,25 @@ export function TabHanMuc({ mode = 'dai-han' }: { mode?: 'dai-han' | 'vay-ngoai'
               <input type="checkbox" checked={fConNo} onChange={e => setFConNo(e.target.checked)} /> Còn dư nợ
             </label>
             <span style={{ borderLeft: '1px solid #cbd5e1', height: 18 }} />
-            <span style={{ color: '#64748b' }}>Sắp xếp</span>
-            <select value={sortKey} onChange={e => setSortKey(e.target.value as SortKey)} style={fInp()}>
-              <option value="">Mặc định</option>
-              {(Object.keys(SORT_LABEL) as Exclude<SortKey, ''>[]).map(k => <option key={k} value={k}>{SORT_LABEL[k]}</option>)}
-            </select>
-            <button className="btn-ghost" disabled={!sortKey} onClick={() => setSortDir(d => (d === 'asc' ? 'desc' : 'asc'))} title="Đổi chiều sắp xếp">
-              {sortDir === 'asc' ? '↑ Tăng' : '↓ Giảm'}
+            <button className="btn-ghost" onClick={() => setSortOpen(o => !o)}
+              style={sorts.length ? { borderColor: '#1C3557', color: '#1C3557', fontWeight: 700 } : undefined}>
+              ⇅ Sắp xếp{sorts.length ? ` (${sorts.length})` : ''}
             </button>
+            {sortOpen && [0, 1, 2].map(i => {
+              if (i > sorts.length) return null   // chỉ hiện cấp kế tiếp khi cấp trước đã chọn
+              const cur = sorts[i]
+              return (
+                <span key={i} style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+                  <span style={{ color: '#64748b' }}>{i === 0 ? 'Theo' : 'rồi theo'}</span>
+                  <select value={cur?.k ?? ''} onChange={e => setLevel(i, e.target.value as SortKey)} style={fInp()}>
+                    <option value="">{i === 0 ? '— không —' : '— thêm tiêu chí —'}</option>
+                    {(Object.keys(SORT_LABEL) as Exclude<SortKey, ''>[]).map(k => <option key={k} value={k}>{SORT_LABEL[k]}</option>)}
+                  </select>
+                  {cur && <button className="btn-ghost" onClick={() => toggleDir(i)} title="Đổi chiều">{cur.d === 'asc' ? '↑ Tăng' : '↓ Giảm'}</button>}
+                </span>
+              )
+            })}
+            {sorts.length > 0 && <button className="btn-ghost" onClick={() => setSorts([])}>✕ Bỏ sắp xếp</button>}
             <label style={{ display: 'flex', alignItems: 'center', gap: 4, cursor: 'pointer' }}>
               <input type="checkbox" checked={groupBy} onChange={e => setGroupBy(e.target.checked)} /> Nhóm theo người vay
             </label>
